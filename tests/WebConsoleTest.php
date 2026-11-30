@@ -254,7 +254,6 @@ final class WebConsoleTest extends TestCase
         [$headers] = $this->requestOverHttp($environment, dirname(__DIR__) . '/webconsole.php');
 
         self::assertContains('X-Frame-Options: SAMEORIGIN', $headers);
-        self::assertContains("Content-Security-Policy: frame-ancestors 'self'", $headers);
     }
 
     /**
@@ -268,8 +267,8 @@ final class WebConsoleTest extends TestCase
     }
 
     /**
-     * Replacing a header would silently weaken a stricter policy which the
-     * embedding entry script has set. Browsers enforce all of them.
+     * Replacing a header would drop what the embedding entry script has set,
+     * a stricter restriction included.
      */
     #[Test]
     public function policiesOfTheEmbeddingScriptSurvive(): void
@@ -280,7 +279,23 @@ final class WebConsoleTest extends TestCase
 
         self::assertContains('X-Frame-Options: DENY', $headers);
         self::assertContains("Content-Security-Policy: frame-ancestors 'none'", $headers);
-        self::assertContains("Content-Security-Policy: frame-ancestors 'self'", $headers);
+    }
+
+    /**
+     * Security guardrail: a `frame-ancestors` policy makes browsers ignore
+     * `X-Frame-Options`. One added by the console would therefore loosen an
+     * embedder's `DENY` to the console's own origin.
+     */
+    #[Test]
+    public function noFrameAncestorsPolicyOverridesTheEmbeddersDeny(): void
+    {
+        [$headers] = $this->requestThroughRouter('header("X-Frame-Options: DENY");');
+
+        self::assertContains('X-Frame-Options: DENY', $headers);
+        self::assertSame(
+            [],
+            array_values(array_filter($headers, static fn (string $header): bool => stripos($header, 'frame-ancestors') !== false)),
+        );
     }
 
     #[Test]

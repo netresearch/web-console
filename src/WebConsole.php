@@ -155,9 +155,9 @@ final readonly class WebConsole
     }
 
     /**
-     * Let only pages of the console's own origin frame it. Another page could
-     * steer clicks and keystrokes into the frame, and the resulting requests
-     * pass every origin check.
+     * Ask browsers to let only pages of the console's own origin frame it.
+     * Another page could steer clicks and keystrokes into the frame, and the
+     * resulting requests pass every origin check.
      */
     private function restrictFraming(): void
     {
@@ -165,10 +165,9 @@ final readonly class WebConsole
             return;
         }
 
-        // Appended, so that a stricter policy of the embedding script stays
-        // in force.
+        // Appended, to keep a DENY of the embedding script. No frame-ancestors
+        // policy: browsers would then ignore X-Frame-Options, that DENY too.
         header('X-Frame-Options: SAMEORIGIN', false);
-        header("Content-Security-Policy: frame-ancestors 'self'", false);
     }
 
     /**

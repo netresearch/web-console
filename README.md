@@ -44,11 +44,17 @@ php -r 'echo password_hash("your-password", PASSWORD_ARGON2ID), "\n";'
 
 # Framing
 
-The console page sends `X-Frame-Options: SAMEORIGIN` and
-`Content-Security-Policy: frame-ancestors 'self'`, so only a page of the same
-origin can embed it. A page which could frame the console from elsewhere would
-be able to steer clicks and keystrokes into it. Headers which your entry script
-or web server sets stay in force alongside these.
+The console page sends `X-Frame-Options: SAMEORIGIN`. With only this header, a
+page of another origin cannot frame it. A page which could frame the console
+from elsewhere would be able to steer clicks and keystrokes into it.
+
+The console adds the header without replacing what your entry script has set
+before: an `X-Frame-Options: DENY` stays effective, and so does a
+`Content-Security-Policy`. The console sends no such policy itself. A policy of
+yours with a `frame-ancestors` directive, whether your entry script or your web
+server sends it, takes precedence: browsers follow it and ignore
+`X-Frame-Options`. Should it allow more than the console's own origin, you are
+responsible for who can frame the console.
 
 # Running without the login
 
@@ -202,8 +208,9 @@ methods declare.
    boolean sent where a string is expected now gets an "Internal error" response.
    The bundled frontend sends strings.
  - Passwords, session tokens and the raw RPC data are redacted in stack traces.
- - The console page can only be framed by a page of its own origin. See
-   *Framing* above.
+ - The console page sends `X-Frame-Options: SAMEORIGIN`, so a page of another
+   origin cannot frame it unless a `frame-ancestors` policy of yours allows
+   that. See *Framing* above.
  - With the login switched off (`WEBCONSOLE_NO_LOGIN` or
    `Config(noLogin: true)`) the page now tells the frontend so: the
    terminal no longer asks for credentials, and it starts in the

@@ -15,6 +15,7 @@ use Netresearch\WebConsole\Rpc\ParseContext;
 use Netresearch\WebConsole\Rpc\RpcServer;
 use Netresearch\WebConsole\WebConsole;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -236,6 +237,122 @@ final class WebConsoleTest extends TestCase
             '"code":-32601',
             $dispatcher->execute('{"jsonrpc":"2.0","method":"initialEnvironment","id":2}'),
         );
+    }
+
+    /**
+     * Security guardrail: a page of another origin which frames the console
+     * can steer clicks and keystrokes into it, and the requests that follow
+     * come from the console's own origin.
+     *
+     * @param array<string, string> $environment
+     */
+    #[Test]
+    #[DataProvider('loginModes')]
+    public function pageCanOnlyBeFramedByItsOwnOrigin(array $environment): void
+    {
+        [$headers] = $this->requestOverHttp($environment, dirname(__DIR__) . '/webconsole.php');
+
+        self::assertContains('X-Frame-Options: SAMEORIGIN', $headers);
+        self::assertContains("Content-Security-Policy: frame-ancestors 'self'", $headers);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function loginModes(): iterable
+    {
+        yield 'login on' => [['WEBCONSOLE_USER' => 'admin', 'WEBCONSOLE_PASSWORD_HASH' => 'any']];
+        yield 'login off' => [['WEBCONSOLE_NO_LOGIN' => '1']];
+        yield 'unconfigured' => [[]];
+    }
+
+    /**
+     * Replacing a header would silently weaken a stricter policy which the
+     * embedding entry script has set. Browsers enforce all of them.
+     */
+    #[Test]
+    public function policiesOfTheEmbeddingScriptSurvive(): void
+    {
+        [$headers] = $this->requestThroughRouter(
+            'header("X-Frame-Options: DENY"); header("Content-Security-Policy: frame-ancestors \'none\'");',
+        );
+
+        self::assertContains('X-Frame-Options: DENY', $headers);
+        self::assertContains("Content-Security-Policy: frame-ancestors 'none'", $headers);
+        self::assertContains("Content-Security-Policy: frame-ancestors 'self'", $headers);
+    }
+
+    #[Test]
+    public function pageRendersWithoutAWarningWhenOutputHasAlreadyStarted(): void
+    {
+        [, $body] = $this->requestThroughRouter('echo "early output"; flush();');
+
+        self::assertStringStartsWith('early output<!DOCTYPE html>', $body);
+        self::assertStringNotContainsString('Cannot modify header information', $body);
+    }
+
+    /**
+     * Request the console through an entry script which runs `$prelude`
+     * before it.
+     *
+     * @return array{list<string>, string}
+     */
+    private function requestThroughRouter(string $prelude): array
+    {
+        $router = (string) tempnam(sys_get_temp_dir(), 'web-console-router');
+
+        file_put_contents($router, '<?php ' . $prelude . ' require ' . var_export(dirname(__DIR__) . '/webconsole.php', true) . ';');
+
+        try {
+            return $this->requestOverHttp(['WEBCONSOLE_NO_LOGIN' => '1'], $router);
+        } finally {
+            unlink($router);
+        }
+    }
+
+    /**
+     * `header()` has no observable effect on the CLI, so the headers are read
+     * from a real response of PHP's built-in web server.
+     *
+     * @param array<string, string> $environment
+     *
+     * @return array{list<string>, string} response header lines and body
+     */
+    private function requestOverHttp(array $environment, string $router): array
+    {
+        $probe = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($probe);
+        $address = (string) stream_socket_get_name($probe, false);
+        fclose($probe);
+
+        $server = proc_open(
+            [PHP_BINARY, '-d', 'display_errors=1', '-d', 'output_buffering=0', '-S', $address, $router],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            dirname(__DIR__),
+            $environment,
+        );
+        self::assertIsResource($server);
+
+        try {
+            // The server announces itself once it accepts connections.
+            self::assertStringContainsString('started', (string) fgets($pipes[2]));
+
+            $response = fopen('http://' . $address . '/webconsole.php', 'r');
+            self::assertIsResource($response);
+
+            $headers = stream_get_meta_data($response)['wrapper_data'] ?? [];
+            $body    = (string) stream_get_contents($response);
+            fclose($response);
+
+            self::assertIsArray($headers);
+
+            return [array_values(array_filter($headers, is_string(...))), $body];
+        } finally {
+            proc_terminate($server);
+            fclose($pipes[2]);
+            proc_close($server);
+        }
     }
 
     /**

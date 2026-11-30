@@ -42,6 +42,14 @@ Generate the hash once and store it somewhere safer than the repo:
 php -r 'echo password_hash("your-password", PASSWORD_ARGON2ID), "\n";'
 ```
 
+# Framing
+
+The console page sends `X-Frame-Options: SAMEORIGIN` and
+`Content-Security-Policy: frame-ancestors 'self'`, so only a page of the same
+origin can embed it. A page which could frame the console from elsewhere would
+be able to steer clicks and keystrokes into it. Headers which your entry script
+or web server sets stay in force alongside these.
+
 # Running without the login
 
 The login is on unless you switch it off explicitly, either with
@@ -183,8 +191,11 @@ composer ci:test:php:unit:coverage      # coverage report under .build/coverage/
 
 ### v0.14.0
 
-No breaking changes. The login stays on by default.
+The login stays on by default. Breaking only for a page of another origin which
+embeds the console.
 
+ - The console page can only be framed by a page of its own origin. See
+   *Framing* above.
  - With the login switched off (`WEBCONSOLE_NO_LOGIN` or
    `Config(noLogin: true)`) the page now tells the frontend so: the
    terminal no longer asks for credentials, and it starts in the

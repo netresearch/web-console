@@ -143,6 +143,8 @@ final readonly class WebConsole
      */
     private function renderPage(): void
     {
+        $this->restrictFraming();
+
         $template           = $this->config->isConfigured() ? 'terminal' : 'configure';
         $head               = $this->readHead();
         $css                = $this->bundleCss();
@@ -150,6 +152,23 @@ final readonly class WebConsole
         $initialEnvironment = $this->config->noLogin ? $this->encodeInitialEnvironment() : null;
 
         require __DIR__ . '/../templates/' . $template . '.php';
+    }
+
+    /**
+     * Let only pages of the console's own origin frame it. Another page could
+     * steer clicks and keystrokes into the frame, and the resulting requests
+     * pass every origin check.
+     */
+    private function restrictFraming(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+
+        // Appended, so that a stricter policy of the embedding script stays
+        // in force.
+        header('X-Frame-Options: SAMEORIGIN', false);
+        header("Content-Security-Policy: frame-ancestors 'self'", false);
     }
 
     /**

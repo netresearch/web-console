@@ -17,7 +17,7 @@ final readonly class Config
     /**
      * @param bool                  $noLogin       when true, skip authentication entirely
      * @param array<string, string> $accounts      username => password_hash() output
-     * @param string                $homeDirectory absolute path the terminal starts in after login; empty for cwd
+     * @param string                $homeDirectory absolute path the terminal starts in; empty for cwd
      */
     public function __construct(
         public bool $noLogin,

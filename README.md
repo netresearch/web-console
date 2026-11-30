@@ -42,13 +42,35 @@ Generate the hash once and store it somewhere safer than the repo:
 php -r 'echo password_hash("your-password", PASSWORD_ARGON2ID), "\n";'
 ```
 
+# Running without the login
+
+The login is on unless you switch it off explicitly, either with
+`WEBCONSOLE_NO_LOGIN` or by building the configuration in your own entry
+script:
+
+```php
+use Netresearch\WebConsole\Config;
+use Netresearch\WebConsole\WebConsole;
+
+(new WebConsole(new Config(noLogin: true, accounts: [], homeDirectory: '/var/www')))->run();
+```
+
+Switching it off needs another protection in front of the script: whoever
+reaches it has a shell. The endpoint checks neither the `Origin` nor the
+`Content-Type` of a request, so that protection also has to refuse
+requests which another site makes a visitor's authenticated browser send.
+
+Without the login the terminal asks for no credentials. The page itself
+carries the start directory and the hostname: the home directory when it
+is a directory, otherwise the PHP process' cwd.
+
 # Environment variables
 
 | Variable                     | Purpose                                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------------------------- |
 | `WEBCONSOLE_USER`            | Username for login                                                                             |
 | `WEBCONSOLE_PASSWORD_HASH`   | `password_hash()` output (argon2id or bcrypt). Plaintext/legacy md5 hashes are rejected.       |
-| `WEBCONSOLE_HOME_DIRECTORY`  | Working directory after login. Empty keeps the PHP process' cwd.                               |
+| `WEBCONSOLE_HOME_DIRECTORY`  | Directory the terminal starts in. Empty keeps the PHP process' cwd.                            |
 | `WEBCONSOLE_NO_LOGIN`        | Set to a truthy value (`true`, `1`, `yes`, ...) to skip authentication entirely -- dangerous.  |
 
 # Codebase layout
@@ -65,6 +87,7 @@ src/
  │    ├── CommandExecutor.php         proc_open wrapper with explicit per-call cwd
  │    └── CommandExecutionException.php raised when a command cannot spawn
  └── Rpc/
+      ├── InitialEnvironment.php      start directory + hostname of a terminal session
       └── RpcServer.php               extends BaseJsonRpcServer, hosts login/cd/run/completion
 templates/
  ├── configure.php                    rendered when no credentials are configured
@@ -152,6 +175,15 @@ composer ci:test:php:unit:coverage      # coverage report under .build/coverage/
 ```
 
 ## Netresearch fork changelog
+
+### v0.14.0
+
+No breaking changes. The login stays on by default.
+
+ - With the login switched off (`WEBCONSOLE_NO_LOGIN` or
+   `Config(noLogin: true)`) the page now tells the frontend so: the
+   terminal no longer asks for credentials, and it starts in the
+   configured home directory. See *Running without the login* above.
 
 ### v0.13.0
 

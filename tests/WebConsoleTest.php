@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Netresearch\WebConsole\Test;
 
+use Netresearch\WebConsole\Authentication\AuthenticationException;
 use Netresearch\WebConsole\Authentication\CredentialVerifier;
 use Netresearch\WebConsole\Command\CommandExecutor;
 use Netresearch\WebConsole\Config;
+use Netresearch\WebConsole\Rpc\InitialEnvironment;
+use Netresearch\WebConsole\Rpc\JsonRpcException;
+use Netresearch\WebConsole\Rpc\JsonRpcServer;
+use Netresearch\WebConsole\Rpc\ParseContext;
 use Netresearch\WebConsole\Rpc\RpcServer;
 use Netresearch\WebConsole\WebConsole;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,6 +30,11 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CredentialVerifier::class)]
 #[UsesClass(CommandExecutor::class)]
 #[UsesClass(RpcServer::class)]
+#[UsesClass(InitialEnvironment::class)]
+#[UsesClass(JsonRpcServer::class)]
+#[UsesClass(JsonRpcException::class)]
+#[UsesClass(ParseContext::class)]
+#[UsesClass(AuthenticationException::class)]
 final class WebConsoleTest extends TestCase
 {
     private const ENV_VARS = [
@@ -119,13 +129,124 @@ final class WebConsoleTest extends TestCase
     }
 
     /**
+     * Without a login the script gets no login response, so the page
+     * itself has to carry what that response would have told it.
+     */
+    #[Test]
+    public function pageWithoutLoginTellsTheScriptAndStartsInTheHomeDirectory(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $home                      = sys_get_temp_dir();
+
+        $html = $this->render(new WebConsole(new Config(noLogin: true, accounts: [], homeDirectory: $home)));
+
+        self::assertStringContainsString('var __NO_LOGIN__ = true;', $html);
+        self::assertStringContainsString('"path":' . json_encode($home, JSON_UNESCAPED_SLASHES), $html);
+        // The bundle reads both globals while it loads, so they must come first.
+        self::assertLessThan(
+            strpos($html, 'Web-Console terminal bootstrapper'),
+            strpos($html, 'var __INITIAL_ENVIRONMENT__ = {'),
+        );
+    }
+
+    #[Test]
+    public function pageWithoutLoginFallsBackToTheWorkingDirectoryForAMissingHome(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+
+        $html = $this->render(new WebConsole(new Config(noLogin: true, accounts: [], homeDirectory: '/this/does/not/exist')));
+
+        self::assertStringContainsString('"path":' . json_encode((string) getcwd(), JSON_UNESCAPED_SLASHES), $html);
+    }
+
+    #[Test]
+    public function homeDirectoryCannotCloseTheScriptElement(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $root                      = sys_get_temp_dir() . '/web-console-' . bin2hex(random_bytes(8));
+        $home                      = $root . '/</script>';
+
+        mkdir($home, 0o700, true);
+
+        try {
+            $html = $this->render(new WebConsole(new Config(noLogin: true, accounts: [], homeDirectory: $home)));
+        } finally {
+            rmdir($home);
+            rmdir($root . '/<');
+            rmdir($root);
+        }
+
+        $backslash = chr(92);
+
+        self::assertStringContainsString('/' . $backslash . 'u003C/script' . $backslash . 'u003E"', $html);
+        self::assertStringNotContainsString($home, $html);
+    }
+
+    #[Test]
+    public function pageWithLoginDefinesNeitherGlobal(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+
+        $html = $this->render(new WebConsole(new Config(noLogin: false, accounts: ['a' => password_hash('b', PASSWORD_BCRYPT)], homeDirectory: '')));
+
+        self::assertStringContainsString('<script', $html);
+        self::assertStringNotContainsString('var __NO_LOGIN__', $html);
+        self::assertStringNotContainsString('var __INITIAL_ENVIRONMENT__', $html);
+    }
+
+    /**
+     * Security guardrail: the login stays on unless it is switched off
+     * explicitly.
+     */
+    #[Test]
+    public function loginStaysOnByDefaultAndRefusesACommandWithoutAToken(): void
+    {
+        putenv('WEBCONSOLE_USER=admin');
+        putenv('WEBCONSOLE_PASSWORD_HASH=' . password_hash('secret', PASSWORD_BCRYPT));
+
+        $config = Config::fromEnvironment();
+        $server = new RpcServer($config, new CredentialVerifier(), new CommandExecutor());
+        $token  = $server->login('admin', 'secret')['token'];
+
+        self::assertFalse($config->noLogin);
+        self::assertSame(['output' => 'ok'], $server->run($token, [], 'printf ok'));
+
+        $this->expectException(AuthenticationException::class);
+
+        $server->run('', [], 'printf ok');
+    }
+
+    /**
+     * Every public method of the RPC target is reachable over the wire, and
+     * the initial environment discloses server details, so it must not be
+     * callable there without a token.
+     */
+    #[Test]
+    public function initialEnvironmentIsNotAnRpcMethod(): void
+    {
+        $config     = new Config(noLogin: false, accounts: ['a' => password_hash('b', PASSWORD_BCRYPT)], homeDirectory: '');
+        $dispatcher = new JsonRpcServer(new RpcServer($config, new CredentialVerifier(), new CommandExecutor()));
+
+        self::assertStringContainsString(
+            '"result":{"token":',
+            $dispatcher->execute('{"jsonrpc":"2.0","method":"login","params":["a","b"],"id":1}'),
+        );
+        self::assertStringContainsString(
+            '"code":-32601',
+            $dispatcher->execute('{"jsonrpc":"2.0","method":"initialEnvironment","id":2}'),
+        );
+    }
+
+    /**
      * Capture the facade's output rather than letting it stream to stdout
      * during the test run.
      */
-    private function render(): string
+    private function render(?WebConsole $console = null): string
     {
+        $console ??= WebConsole::fromEnvironment();
+
         ob_start();
-        WebConsole::fromEnvironment()->run();
+        $console->run();
 
         return (string) ob_get_clean();
     }

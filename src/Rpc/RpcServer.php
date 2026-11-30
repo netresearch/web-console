@@ -52,17 +52,13 @@ final readonly class RpcServer
             if ($this->verifier->verify($password, $stored)) {
                 $result = [
                     'token'       => $this->verifier->tokenFor($user, $stored),
-                    'environment' => $this->environment((string) getcwd()),
+                    'environment' => InitialEnvironment::of($this->config),
                 ];
 
                 $home = $this->resolveHome();
 
-                if ($home !== '') {
-                    if (is_dir($home)) {
-                        $result['environment']['path'] = $home;
-                    } else {
-                        $result['output'] = 'Home directory not found: ' . $home;
-                    }
+                if ($home !== '' && !is_dir($home)) {
+                    $result['output'] = 'Home directory not found: ' . $home;
                 }
 
                 return $result;
@@ -100,7 +96,7 @@ final readonly class RpcServer
         }
 
         if ($target === '') {
-            return ['environment' => $this->environment($currentPath)];
+            return ['environment' => InitialEnvironment::at($currentPath)];
         }
 
         $resolved = $this->resolveAgainst($currentPath, $target);
@@ -115,7 +111,7 @@ final readonly class RpcServer
             return ['output' => 'cd: ' . $path . ': Unable to resolve directory'];
         }
 
-        return ['environment' => $this->environment($absolute)];
+        return ['environment' => InitialEnvironment::at($absolute)];
     }
 
     /**
@@ -195,19 +191,6 @@ final readonly class RpcServer
         }
 
         return ['output' => $this->executor->execute($command, $cwd !== '' ? $cwd : null)];
-    }
-
-    /**
-     * Build a terminal environment snapshot anchored at `$path`.
-     *
-     * @return array{path: string, hostname: ?string}
-     */
-    private function environment(string $path): array
-    {
-        return [
-            'path'     => $path,
-            'hostname' => function_exists('gethostname') ? (string) gethostname() : null,
-        ];
     }
 
     /**

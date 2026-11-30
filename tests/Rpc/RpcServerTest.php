@@ -55,6 +55,15 @@ final class RpcServerTest extends TestCase
     }
 
     #[Test]
+    public function loginWithoutAConfiguredHomeStartsInTheWorkingDirectoryWithoutAMessage(): void
+    {
+        $result = $this->server->login('admin', self::PLAINTEXT);
+
+        self::assertSame(getcwd(), $result['environment']['path']);
+        self::assertArrayNotHasKey('output', $result);
+    }
+
+    #[Test]
     public function loginReportsAMissingHomeDirectoryAndStartsInTheWorkingDirectory(): void
     {
         $server = new RpcServer(

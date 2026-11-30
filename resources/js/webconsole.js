@@ -143,7 +143,8 @@
          * @param {{pause?: boolean}} [options]
          */
         const rpcAuthenticated = (terminal, method, params, onSuccess, onError, options) => {
-            const token = terminal.token();
+            // The backend ignores the token without a login, but demands the parameter.
+            const token = noLogin ? 'NO_LOGIN' : terminal.token();
             if (!token) {
                 terminal.error('[ERROR] Access denied (no authentication token found)');
                 return;
@@ -349,7 +350,9 @@
         });
 
         if (noLogin) {
-            terminal.set_token('NO_LOGIN');
+            // The widget takes over the `login` command while it stores a token,
+            // so none may stay there, not even one from an earlier page load.
+            terminal.set_token(undefined);
         } else {
             logout();
             window.addEventListener('beforeunload', () => {

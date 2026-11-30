@@ -142,7 +142,8 @@ final class WebConsoleTest extends TestCase
 
         self::assertStringContainsString('var __NO_LOGIN__ = true;', $html);
         self::assertStringContainsString('"path":' . json_encode($home, JSON_UNESCAPED_SLASHES), $html);
-        // The bundle reads both globals while it loads, so they must come first.
+        // The script reads both globals in its document-ready callback. Defining
+        // them ahead of the bundle keeps them in place however early that runs.
         self::assertLessThan(
             strpos($html, 'Web-Console terminal bootstrapper'),
             strpos($html, 'var __INITIAL_ENVIRONMENT__ = {'),

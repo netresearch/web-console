@@ -168,6 +168,7 @@ final class RpcServerTest extends TestCase
         $result = $this->server->cd($token, ['path' => $tmp], $tmp);
 
         self::assertSame($tmp, $result['environment']['path'] ?? null);
+        self::assertSame(gethostname(), $result['environment']['hostname'] ?? null);
     }
 
     #[Test]

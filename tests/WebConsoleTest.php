@@ -218,9 +218,9 @@ final class WebConsoleTest extends TestCase
     }
 
     /**
-     * Every public method of the RPC target is reachable over the wire, and
-     * the initial environment discloses server details, so it must not be
-     * callable there without a token.
+     * The dispatcher exposes the public non-static methods of the RPC target
+     * and checks no token itself. The initial environment discloses server
+     * details and checks none either, so it must not be one of them.
      */
     #[Test]
     public function initialEnvironmentIsNotAnRpcMethod(): void

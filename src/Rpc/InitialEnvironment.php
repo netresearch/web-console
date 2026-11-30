@@ -9,9 +9,10 @@ use Netresearch\WebConsole\Config;
 /**
  * Terminal environment snapshots (cwd + hostname) as the client holds them.
  *
- * Deliberately not part of {@see RpcServer}: every public method declared
- * there is callable over the wire, which would hand out these server
- * details without a token.
+ * Deliberately not part of {@see RpcServer}: the dispatcher exposes the
+ * public non-static methods declared there and checks no token itself, so
+ * such a method would be an endpoint which hands out these server details
+ * to anybody unless it checked a token.
  */
 final readonly class InitialEnvironment
 {

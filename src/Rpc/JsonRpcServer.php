@@ -7,6 +7,7 @@ namespace Netresearch\WebConsole\Rpc;
 use JsonException;
 use ReflectionMethod;
 use ReflectionObject;
+use SensitiveParameter;
 use stdClass;
 use Throwable;
 
@@ -71,7 +72,7 @@ final class JsonRpcServer
      *
      * @return string the JSON-encoded response, or an empty string when the request was a notification
      */
-    public function execute(string $rawBody): string
+    public function execute(#[SensitiveParameter] string $rawBody): string
     {
         $context = new ParseContext();
 
@@ -107,7 +108,7 @@ final class JsonRpcServer
      *
      * @throws JsonRpcException when the envelope is not a valid JSON-RPC 2.0 request
      */
-    private function parse(string $rawBody, ParseContext $context): array
+    private function parse(#[SensitiveParameter] string $rawBody, ParseContext $context): array
     {
         try {
             $decoded = json_decode($rawBody, associative: false, flags: JSON_THROW_ON_ERROR);
@@ -156,7 +157,7 @@ final class JsonRpcServer
      *
      * @throws JsonRpcException when a required parameter is missing
      */
-    private function resolveArgs(string $methodName, array|stdClass|null $params): array
+    private function resolveArgs(string $methodName, #[SensitiveParameter] array|stdClass|null $params): array
     {
         $method = $this->methods[$methodName];
 
@@ -216,7 +217,7 @@ final class JsonRpcServer
      *
      * @return array<int|string, mixed>|stdClass|null
      */
-    private function coerceParams(mixed $value): array|stdClass|null
+    private function coerceParams(#[SensitiveParameter] mixed $value): array|stdClass|null
     {
         if ($value === null) {
             return null;
@@ -277,7 +278,7 @@ final class JsonRpcServer
      *
      * @param array<string, mixed> $payload
      */
-    private function encode(array $payload): string
+    private function encode(#[SensitiveParameter] array $payload): string
     {
         return json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Netresearch\WebConsole;
 
+use SensitiveParameter;
+
 /**
  * Runtime configuration for the web-console.
  *
@@ -21,7 +23,7 @@ final readonly class Config
      */
     public function __construct(
         public bool $noLogin,
-        public array $accounts,
+        #[SensitiveParameter] public array $accounts,
         public string $homeDirectory,
     ) {
     }

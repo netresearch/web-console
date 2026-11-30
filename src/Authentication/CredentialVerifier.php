@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Netresearch\WebConsole\Authentication;
 
+use SensitiveParameter;
+
 /**
  * Verifies login attempts and session tokens.
  *
@@ -20,7 +22,7 @@ final class CredentialVerifier
      * bcrypt/argon2 output makes it to password_verify(). Returns false
      * (not throw) so the caller controls the response.
      */
-    public function verify(string $input, string $storedHash): bool
+    public function verify(#[SensitiveParameter] string $input, #[SensitiveParameter] string $storedHash): bool
     {
         if ($storedHash === '' || password_get_info($storedHash)['algo'] === null) {
             return false;
@@ -36,7 +38,7 @@ final class CredentialVerifier
      * stable regardless of the hashing algorithm and does not expose the
      * plaintext.
      */
-    public function tokenFor(string $user, string $storedHash): string
+    public function tokenFor(string $user, #[SensitiveParameter] string $storedHash): string
     {
         return $user . ':' . hash('sha256', $storedHash);
     }
@@ -50,7 +52,7 @@ final class CredentialVerifier
      *
      * @param array<string, string> $accounts username => password_hash() output
      */
-    public function verifyToken(string $token, array $accounts): ?string
+    public function verifyToken(#[SensitiveParameter] string $token, #[SensitiveParameter] array $accounts): ?string
     {
         $parts = explode(':', trim($token), 2);
 

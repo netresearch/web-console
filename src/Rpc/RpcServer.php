@@ -8,6 +8,7 @@ use Netresearch\WebConsole\Authentication\AuthenticationException;
 use Netresearch\WebConsole\Authentication\CredentialVerifier;
 use Netresearch\WebConsole\Command\CommandExecutor;
 use Netresearch\WebConsole\Config;
+use SensitiveParameter;
 
 /**
  * Business endpoints for the web-console terminal frontend.
@@ -42,7 +43,7 @@ final readonly class RpcServer
      *
      * @return array{token: string, environment: array{path: string, hostname: ?string}, output?: string}
      */
-    public function login(string $user, string $password): array
+    public function login(string $user, #[SensitiveParameter] string $password): array
     {
         $user = trim($user);
 
@@ -84,7 +85,7 @@ final readonly class RpcServer
      *
      * @return array{output?: string, environment?: array{path: string, hostname: ?string}}
      */
-    public function cd(string $token, array|object $environment, string $path): array
+    public function cd(#[SensitiveParameter] string $token, array|object $environment, string $path): array
     {
         $this->authenticate($token);
 
@@ -124,7 +125,7 @@ final readonly class RpcServer
      *
      * @return array{completion: list<string>}
      */
-    public function completion(string $token, array|object $environment, string $pattern): array
+    public function completion(#[SensitiveParameter] string $token, array|object $environment, string $pattern): array
     {
         $this->authenticate($token);
 
@@ -176,7 +177,7 @@ final readonly class RpcServer
      *
      * @return array{output: string}
      */
-    public function run(string $token, array|object $environment, string $command): array
+    public function run(#[SensitiveParameter] string $token, array|object $environment, string $command): array
     {
         $this->authenticate($token);
 
@@ -286,7 +287,7 @@ final readonly class RpcServer
      *
      * @throws AuthenticationException on invalid token
      */
-    private function authenticate(string $token): string
+    private function authenticate(#[SensitiveParameter] string $token): string
     {
         if ($this->config->noLogin) {
             return '';

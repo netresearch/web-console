@@ -8,6 +8,7 @@ use Netresearch\WebConsole\Authentication\AuthenticationException;
 use Netresearch\WebConsole\Authentication\CredentialVerifier;
 use Netresearch\WebConsole\Command\CommandExecutor;
 use Netresearch\WebConsole\Config;
+use Netresearch\WebConsole\Rpc\InitialEnvironment;
 use Netresearch\WebConsole\Rpc\RpcServer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(CredentialVerifier::class)]
 #[UsesClass(CommandExecutor::class)]
 #[UsesClass(AuthenticationException::class)]
+#[UsesClass(InitialEnvironment::class)]
 final class RpcServerTest extends TestCase
 {
     private const PLAINTEXT = 'secret';
@@ -50,6 +52,48 @@ final class RpcServerTest extends TestCase
 
         self::assertStringStartsWith('admin:', $result['token']);
         self::assertNotSame('', $result['environment']['path']);
+    }
+
+    #[Test]
+    public function loginWithoutAConfiguredHomeStartsInTheWorkingDirectoryWithoutAMessage(): void
+    {
+        $result = $this->server->login('admin', self::PLAINTEXT);
+
+        self::assertSame(getcwd(), $result['environment']['path']);
+        self::assertArrayNotHasKey('output', $result);
+    }
+
+    #[Test]
+    public function loginStartsInAnExistingHomeDirectoryWithoutAMessage(): void
+    {
+        $home = sys_get_temp_dir();
+        self::assertNotSame(getcwd(), $home);
+
+        $server = new RpcServer(
+            new Config(noLogin: false, accounts: ['admin' => $this->hash], homeDirectory: $home),
+            new CredentialVerifier(),
+            new CommandExecutor(),
+        );
+
+        $result = $server->login('admin', self::PLAINTEXT);
+
+        self::assertSame($home, $result['environment']['path']);
+        self::assertArrayNotHasKey('output', $result);
+    }
+
+    #[Test]
+    public function loginReportsAMissingHomeDirectoryAndStartsInTheWorkingDirectory(): void
+    {
+        $server = new RpcServer(
+            new Config(noLogin: false, accounts: ['admin' => $this->hash], homeDirectory: '/this/does/not/exist'),
+            new CredentialVerifier(),
+            new CommandExecutor(),
+        );
+
+        $result = $server->login('admin', self::PLAINTEXT);
+
+        self::assertSame('Home directory not found: /this/does/not/exist', $result['output'] ?? null);
+        self::assertSame(getcwd(), $result['environment']['path']);
     }
 
     /**
@@ -151,6 +195,7 @@ final class RpcServerTest extends TestCase
         $result = $this->server->cd($token, ['path' => $tmp], $tmp);
 
         self::assertSame($tmp, $result['environment']['path'] ?? null);
+        self::assertSame(gethostname(), $result['environment']['hostname'] ?? null);
     }
 
     #[Test]

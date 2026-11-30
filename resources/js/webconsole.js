@@ -8,9 +8,11 @@
  *
  * Wrapped in an IIFE so the module stays out of the global scope without
  * requiring a bundler. The server sets the optional `__NO_LOGIN__` global
- * to disable authentication entirely.
+ * to disable authentication entirely, along with
+ * `__INITIAL_ENVIRONMENT__` (`{path, hostname}`), which otherwise arrives
+ * with the login response.
  */
-/* global __NO_LOGIN__ */
+/* global __NO_LOGIN__, __INITIAL_ENVIRONMENT__ */
 (($) => {
     $(document).ready(() => {
         /** @type {{url: string, prompt_path_length: number, domain: string, is_small_window: boolean}} */
@@ -23,6 +25,9 @@
 
         /** @type {{user: string, hostname: string, path: string}} */
         const environment = { user: '', hostname: '', path: '' };
+        if (typeof __INITIAL_ENVIRONMENT__ !== 'undefined') {
+            $.extend(environment, __INITIAL_ENVIRONMENT__);
+        }
 
         /** Skip authentication entirely when the backend exposed __NO_LOGIN__ = true. */
         const noLogin = typeof __NO_LOGIN__ !== 'undefined' ? __NO_LOGIN__ : false;
@@ -138,7 +143,8 @@
          * @param {{pause?: boolean}} [options]
          */
         const rpcAuthenticated = (terminal, method, params, onSuccess, onError, options) => {
-            const token = terminal.token();
+            // The backend ignores the token without a login, but demands the parameter.
+            const token = noLogin ? 'NO_LOGIN' : terminal.token();
             if (!token) {
                 terminal.error('[ERROR] Access denied (no authentication token found)');
                 return;
@@ -344,7 +350,9 @@
         });
 
         if (noLogin) {
-            terminal.set_token('NO_LOGIN');
+            // The widget takes over the `login` command while it stores a token,
+            // so none may stay there, not even one from an earlier page load.
+            terminal.set_token(undefined);
         } else {
             logout();
             window.addEventListener('beforeunload', () => {

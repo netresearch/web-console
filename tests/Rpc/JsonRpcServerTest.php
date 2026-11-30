@@ -4,8 +4,15 @@ declare(strict_types=1);
 
 namespace Netresearch\WebConsole\Test\Rpc;
 
+use Closure;
+use Netresearch\WebConsole\Authentication\AuthenticationException;
+use Netresearch\WebConsole\Authentication\CredentialVerifier;
+use Netresearch\WebConsole\Command\CommandExecutor;
+use Netresearch\WebConsole\Config;
+use Netresearch\WebConsole\Rpc\InitialEnvironment;
 use Netresearch\WebConsole\Rpc\JsonRpcException;
 use Netresearch\WebConsole\Rpc\JsonRpcServer;
+use Netresearch\WebConsole\Rpc\RpcServer;
 use Netresearch\WebConsole\Rpc\SafeRpcException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -13,6 +20,8 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use SensitiveParameter;
+use stdClass;
 
 /**
  * Tests for the JSON-RPC 2.0 dispatcher. Covers envelope validation,
@@ -22,6 +31,12 @@ use RuntimeException;
 #[CoversClass(JsonRpcServer::class)]
 #[UsesClass(JsonRpcException::class)]
 #[UsesClass(SafeRpcException::class)]
+#[UsesClass(RpcServer::class)]
+#[UsesClass(InitialEnvironment::class)]
+#[UsesClass(Config::class)]
+#[UsesClass(CredentialVerifier::class)]
+#[UsesClass(CommandExecutor::class)]
+#[UsesClass(AuthenticationException::class)]
 final class JsonRpcServerTest extends TestCase
 {
     private JsonRpcServer $server;
@@ -319,6 +334,98 @@ final class JsonRpcServerTest extends TestCase
     }
 
     /**
+     * Security guardrail: a refusal can end up in logs and error pages
+     * together with its stack trace, and no frame of that trace may carry
+     * the credential which was refused.
+     */
+    #[Test]
+    public function noFrameOfARefusedCallCarriesACredential(): void
+    {
+        $target     = new JsonRpcServerTraceRecordingTarget($this->consoleServer('right-password'));
+        $dispatcher = new JsonRpcServer($target);
+
+        // method, params, the secret among them, a harmless value among them
+        $refusals = [
+            ['login', ['admin', 'refused-password'], 'refused-password', 'admin'],
+            ['login', ['user' => 'admin', 'password' => 'refused-password'], 'refused-password', 'admin'],
+            ['run', ['admin:refused-token', [], 'printf visible'], 'refused-token', 'printf visible'],
+            ['cd', ['admin:refused-token', [], '/visible-path'], 'refused-token', '/visible-path'],
+            ['completion', ['admin:refused-token', [], 'visible-pattern'], 'refused-token', 'visible-pattern'],
+        ];
+
+        $previous = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            foreach ($refusals as [$method, $params, $secret, $harmless]) {
+                $response = $dispatcher->execute((string) json_encode(
+                    ['jsonrpc' => '2.0', 'method' => $method, 'params' => $params, 'id' => 1],
+                ));
+
+                self::assertStringContainsString('Incorrect user or password', $response);
+
+                $strings = $this->stringsIn(array_column($target->takeTrace(), 'args'));
+
+                // The harmless value shows that the trace records arguments at all.
+                self::assertContains($harmless, $strings, $method);
+                self::assertSame(
+                    [],
+                    array_values(array_filter($strings, static fn (string $value): bool => str_contains($value, $secret))),
+                    $method,
+                );
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
+    }
+
+    /**
+     * Arguments are passed on as the JSON types they arrive in. A number is
+     * not turned into the string which a method asks for.
+     */
+    #[Test]
+    public function nonStringArgumentForAStringParameterIsABareInternalError(): void
+    {
+        $dispatcher = new JsonRpcServer($this->consoleServer('12345678'));
+
+        self::assertSame(
+            '{"jsonrpc":"2.0","error":{"code":0,"message":"Internal error"},"id":7}',
+            $dispatcher->execute('{"jsonrpc":"2.0","method":"login","params":["admin",12345678],"id":7}'),
+        );
+    }
+
+    private function consoleServer(string $password): RpcServer
+    {
+        return new RpcServer(
+            new Config(noLogin: false, accounts: ['admin' => password_hash($password, PASSWORD_BCRYPT)], homeDirectory: ''),
+            new CredentialVerifier(),
+            new CommandExecutor(),
+        );
+    }
+
+    /**
+     * Every string held by the value, at any depth of arrays and plain
+     * objects. A redacted argument is neither, so it contributes nothing.
+     *
+     * @return list<string>
+     */
+    private function stringsIn(mixed $value): array
+    {
+        if (is_string($value)) {
+            return [$value];
+        }
+
+        if ($value instanceof stdClass) {
+            $value = (array) $value;
+        }
+
+        if (!is_array($value)) {
+            return [];
+        }
+
+        return array_merge([], ...array_values(array_map($this->stringsIn(...), $value)));
+    }
+
+    /**
      * Build a request envelope, send it through the dispatcher and decode
      * the response into a JSON-RPC 2.0 response shape.
      *
@@ -429,6 +536,72 @@ final class JsonRpcServerTestTarget
     private function secret(): string
     {
         return 'shh';
+    }
+}
+
+/**
+ * Passes the calls on to the real console server and keeps the stack trace
+ * of a refusal, which the dispatcher otherwise swallows. The trace spans
+ * the server, the dispatcher and everything between them. This fixture's own
+ * frames redact their credentials, so that they cannot cause a finding.
+ */
+final class JsonRpcServerTraceRecordingTarget
+{
+    /** @var list<array<string, mixed>> */
+    private array $trace = [];
+
+    public function __construct(private readonly RpcServer $console)
+    {
+    }
+
+    public function login(string $user, #[SensitiveParameter] string $password): mixed
+    {
+        return $this->record(fn (): array => $this->console->login($user, $password));
+    }
+
+    /**
+     * @param array<string, mixed>|object $environment
+     */
+    public function run(#[SensitiveParameter] string $token, array|object $environment, string $command): mixed
+    {
+        return $this->record(fn (): array => $this->console->run($token, $environment, $command));
+    }
+
+    /**
+     * @param array<string, mixed>|object $environment
+     */
+    public function cd(#[SensitiveParameter] string $token, array|object $environment, string $path): mixed
+    {
+        return $this->record(fn (): array => $this->console->cd($token, $environment, $path));
+    }
+
+    /**
+     * @param array<string, mixed>|object $environment
+     */
+    public function completion(#[SensitiveParameter] string $token, array|object $environment, string $pattern): mixed
+    {
+        return $this->record(fn (): array => $this->console->completion($token, $environment, $pattern));
+    }
+
+    /**
+     * @return list<array<string, mixed>> the trace of the last refusal, which is forgotten with this call
+     */
+    public function takeTrace(): array
+    {
+        [$trace, $this->trace] = [$this->trace, []];
+
+        return $trace;
+    }
+
+    private function record(Closure $call): mixed
+    {
+        try {
+            return $call();
+        } catch (AuthenticationException $e) {
+            $this->trace = $e->getTrace();
+
+            throw $e;
+        }
     }
 }
 

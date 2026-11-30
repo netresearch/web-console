@@ -7,6 +7,7 @@ namespace Netresearch\WebConsole;
 use Composer\InstalledVersions;
 use Netresearch\WebConsole\Authentication\CredentialVerifier;
 use Netresearch\WebConsole\Command\CommandExecutor;
+use Netresearch\WebConsole\Rpc\InitialEnvironment;
 use Netresearch\WebConsole\Rpc\JsonRpcServer;
 use Netresearch\WebConsole\Rpc\RpcServer;
 
@@ -142,12 +143,43 @@ final readonly class WebConsole
      */
     private function renderPage(): void
     {
-        $template = $this->config->isConfigured() ? 'terminal' : 'configure';
-        $head     = $this->readHead();
-        $css      = $this->bundleCss();
-        $js       = $this->bundleJs();
+        $this->restrictFraming();
+
+        $template           = $this->config->isConfigured() ? 'terminal' : 'configure';
+        $head               = $this->readHead();
+        $css                = $this->bundleCss();
+        $js                 = $this->bundleJs();
+        $initialEnvironment = $this->config->noLogin ? $this->encodeInitialEnvironment() : null;
 
         require __DIR__ . '/../templates/' . $template . '.php';
+    }
+
+    /**
+     * Ask browsers to let only pages of the console's own origin frame it.
+     * Another page could steer clicks and keystrokes into the frame, and the
+     * resulting requests pass every origin check.
+     */
+    private function restrictFraming(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+
+        // Appended, to keep a DENY of the embedding script. No frame-ancestors
+        // policy: browsers would then ignore X-Frame-Options, that DENY too.
+        header('X-Frame-Options: SAMEORIGIN', false);
+    }
+
+    /**
+     * Encode the initial environment for use inside a `<script>` element.
+     * JSON_HEX_TAG keeps a directory name from closing that element.
+     */
+    private function encodeInitialEnvironment(): string
+    {
+        return json_encode(
+            InitialEnvironment::of($this->config),
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG,
+        );
     }
 
     /**

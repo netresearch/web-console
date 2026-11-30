@@ -67,11 +67,14 @@ Switching it off needs another protection in front of the script: whoever
 reaches it has a shell. The endpoint checks neither the `Origin` nor the
 `Content-Type` of a request. A protection which lets a browser through by
 itself (stored credentials such as HTTP basic auth, cookies, or the network
-location: IP allowlist, VPN, localhost) therefore does not stop another
-site from making that browser send commands, so your setup has to refuse
-such requests. Where the network location is the protection, DNS rebinding
-can also let the other site read the responses. Accepting only the host
-names you expect in the `Host` header counters that.
+location: IP allowlist, VPN, localhost) therefore cannot be relied on to stop
+a page of another origin from making that browser send commands, so your
+setup has to refuse such requests. Cookies marked `SameSite=Lax` or
+`SameSite=Strict` are not sent with a POST from another site, but they are
+sent with one from another origin of the same site, such as a sibling
+subdomain. Where the network location is the protection, DNS rebinding can
+also let the other site read the responses. Accepting only the host names you
+expect in the `Host` header counters that.
 
 Without the login the terminal asks for no credentials. The page itself
 carries the start directory and the hostname: the home directory when it

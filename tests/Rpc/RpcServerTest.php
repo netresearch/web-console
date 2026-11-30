@@ -64,6 +64,24 @@ final class RpcServerTest extends TestCase
     }
 
     #[Test]
+    public function loginStartsInAnExistingHomeDirectoryWithoutAMessage(): void
+    {
+        $home = sys_get_temp_dir();
+        self::assertNotSame(getcwd(), $home);
+
+        $server = new RpcServer(
+            new Config(noLogin: false, accounts: ['admin' => $this->hash], homeDirectory: $home),
+            new CredentialVerifier(),
+            new CommandExecutor(),
+        );
+
+        $result = $server->login('admin', self::PLAINTEXT);
+
+        self::assertSame($home, $result['environment']['path']);
+        self::assertArrayNotHasKey('output', $result);
+    }
+
+    #[Test]
     public function loginReportsAMissingHomeDirectoryAndStartsInTheWorkingDirectory(): void
     {
         $server = new RpcServer(

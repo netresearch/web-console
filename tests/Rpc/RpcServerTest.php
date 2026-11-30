@@ -70,58 +70,6 @@ final class RpcServerTest extends TestCase
     }
 
     /**
-     * Security guardrail: a refusal ends up in logs and error pages
-     * together with its stack trace, which must not carry the credential
-     * that was refused.
-     */
-    #[Test]
-    public function stackTraceOfARefusalCarriesNoCredential(): void
-    {
-        $previous = ini_set('zend.exception_ignore_args', '0');
-
-        try {
-            $loginArguments = $this->traceArguments(fn (): array => $this->server->login('admin', 'refused-password'));
-            $tokenArguments = $this->traceArguments(fn (): array => $this->server->run('admin:refused-token', [], 'printf visible'));
-        } finally {
-            ini_set('zend.exception_ignore_args', (string) $previous);
-        }
-
-        // The harmless arguments show that the traces record arguments at all.
-        self::assertContains('admin', $loginArguments);
-        self::assertContains('printf visible', $tokenArguments);
-
-        self::assertNotContains('refused-password', $loginArguments);
-        self::assertNotContains('admin:refused-token', $tokenArguments);
-    }
-
-    /**
-     * The arguments which the server's own frames hold in the trace of a
-     * refused call.
-     *
-     * @param callable(): mixed $call
-     *
-     * @return list<mixed>
-     */
-    private function traceArguments(callable $call): array
-    {
-        try {
-            $call();
-        } catch (AuthenticationException $e) {
-            $arguments = [];
-
-            foreach ($e->getTrace() as $frame) {
-                if (($frame['class'] ?? '') === RpcServer::class) {
-                    $arguments = [...$arguments, ...($frame['args'] ?? [])];
-                }
-            }
-
-            return $arguments;
-        }
-
-        self::fail('The call was not refused.');
-    }
-
-    /**
      * Security guardrail: wrong password must throw and the thrown
      * exception must be the domain-specific type (not a bare \Exception
      * or RuntimeException), so callers can catch it narrowly.

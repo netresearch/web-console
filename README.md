@@ -191,9 +191,14 @@ composer ci:test:php:unit:coverage      # coverage report under .build/coverage/
 
 ### v0.14.0
 
-The login stays on by default. Breaking only for a page of another origin which
-embeds the console.
+The login stays on by default. Breaking for a page of another origin which embeds
+the console, and for an RPC client of your own which sends other types than the
+methods declare.
 
+ - JSON-RPC arguments are no longer converted to the declared type. A number or
+   boolean sent where a string is expected now gets an "Internal error" response.
+   The bundled frontend sends strings.
+ - Passwords, session tokens and the raw RPC data are redacted in stack traces.
  - The console page can only be framed by a page of its own origin. See
    *Framing* above.
  - With the login switched off (`WEBCONSOLE_NO_LOGIN` or

@@ -79,7 +79,9 @@ final class JsonRpcServer
         try {
             [$method, $params, $isNotification] = $this->parse($rawBody, $context);
             $args                               = $this->resolveArgs($method, $params);
-            $result                             = $this->methods[$method]->invokeArgs($this->target, $args);
+            // Not invokeArgs(): its internal frame would keep the arguments in a
+            // stack trace, where nothing redacts them.
+            $result = $this->methods[$method]->getClosure($this->target)(...$args);
 
             if ($isNotification) {
                 return '';
@@ -153,7 +155,7 @@ final class JsonRpcServer
      * @param string                                 $methodName name of the method to dispatch; MUST exist in {@see self::$methods}
      * @param array<int|string, mixed>|stdClass|null $params     the caller-supplied params
      *
-     * @return list<mixed> arguments ready to be passed to `invokeArgs()`
+     * @return list<mixed> the method's arguments in declaration order
      *
      * @throws JsonRpcException when a required parameter is missing
      */
